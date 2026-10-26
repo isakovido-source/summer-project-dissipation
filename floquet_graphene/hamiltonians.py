@@ -70,7 +70,7 @@ def compute_gamma_n_fast(exp_pos, exp_neg, n, z, t, pol):
 
     return gamma_n, gamma_n_lower
 
-
+# 2(2N+1)*2(2N+1)
 def build_floquet_hamiltonian(
     KX,
     KY,
@@ -158,7 +158,7 @@ def build_floquet_hamiltonian(
             H_F[..., c, r + 1] = np.conj(gn_down)
 
     return H_F
-
+    
 
 def build_floquet_hamiltonian_taylor(
     KX,

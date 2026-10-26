@@ -8,6 +8,10 @@ new one-off calculation, it belongs here (or in a new script), not inside
 hamiltonians.py / topology.py / gaps.py, which should stay generic building
 blocks.
 """
+# Those function use exsisting function that calculate bands, topology ploting and more,
+# and give us graphs or data in orginized manner when runnig them for certiane parameters we wnat 
+
+
 
 import os
 import math
@@ -15,11 +19,13 @@ import math
 import numpy as np
 
 from .constants import AMPLITUDE, HOPPING, POLARIZATION, LATTICE_CONSTANT, MIN_RESOLVABLE_GAP
-from .topology import compute_floquet_chern_adaptive
+from .topology import compute_floquet_chern_adaptive, compute_winding_and_gaps_at_drive
 from .gaps import compute_band_gaps_spectrum
+from .hamiltonians import build_floquet_hamiltonian
 from .plotting import compute_and_save_interactive_plotly, compute_and_save_2d_dirac_cut
 
-
+# calculate the Chern number for the 2 central bands. does a numbre of replicas biger than W/omega if not given.
+# 
 def run_calculate_chern(
     target_omega, N_replicas=None, A_0=AMPLITUDE, t=HOPPING, pol=POLARIZATION, a=LATTICE_CONSTANT, max_grid=360
 ):
@@ -47,12 +53,26 @@ def run_calculate_chern(
 
     # 1. Valence band
     c_val, _, gap_val, flux_val, grid_val = compute_floquet_chern_adaptive(
-        N=N_replicas, band_idx=band_val, omega=target_omega, A_0=A_0, t=t, pol=pol, a=a, max_grid=max_grid
+        N=N_replicas,
+        band_idx=band_val, 
+        omega=target_omega, 
+        A_0=A_0, 
+        t=t, 
+        pol=pol, 
+        a=a, 
+        max_grid=max_grid
     )
 
     # 2. Conduction band
     c_cond, _, gap_cond, flux_cond, grid_cond = compute_floquet_chern_adaptive(
-        N=N_replicas, band_idx=band_cond, omega=target_omega, A_0=A_0, t=t, pol=pol, a=a, max_grid=max_grid
+        N=N_replicas, 
+        band_idx=band_cond, 
+        omega=target_omega, 
+        A_0=A_0, 
+        t=t, 
+        pol=pol, 
+        a=a, 
+        max_grid=max_grid
     )
 
     print("\n" + "-" * 40)
@@ -266,4 +286,62 @@ def run_scan_with_all_gaps(
         'gap_below': gap_below_results,
         'gap_central': gap_central_results,
         'gap_above': gap_above_results,
+    }
+
+
+def run_amplitude_sweep(
+    A_min,
+    A_max,
+    num_points,
+    omega,
+    t=HOPPING,
+    pol=POLARIZATION,
+    a=LATTICE_CONSTANT,
+    max_order=1,
+    N_k=70,
+    hamiltonian_builder=build_floquet_hamiltonian,
+):
+    """
+    Sweep drive amplitude A_0 at fixed omega. Returns arrays of z, gaps, and
+    winding numbers suitable for plot_winding_and_gaps_vs_amplitude.
+
+    This is a 1D slice of Perez-Piskunow et al. Fig. 4 (winding vs intensity
+    at one frequency). A full (omega, z) map is a later, heavier calculation.
+    """
+    A_array = np.linspace(A_min, A_max, num_points)
+    points = []
+
+    print("=" * 95)
+    print(f" AMPLITUDE SWEEP: A_0 in [{A_min:.3f}, {A_max:.3f}] ({num_points} pts), omega={omega:g}")
+    print(f" Parameters: t={t:.3f}, pol={pol:+d}, max_order={max_order}")
+    print("=" * 95)
+    print(f"{'Idx':>3} | {'A_0':>7} | {'z':>7} | {'M':>2} | {'Gap(0)':>10} | {'W(0)':>7} | {'Gap(w/2)':>10} | {'W(w/2)':>7}")
+    print("-" * 95)
+
+    for idx, A_0 in enumerate(A_array):
+        pt = compute_winding_and_gaps_at_drive(
+            omega=omega, A_0=A_0, t=t, pol=pol, a=a,
+            max_order=max_order, N_k=N_k, hamiltonian_builder=hamiltonian_builder,
+        )
+        points.append(pt)
+        s_w0 = f"{pt['W_0']:+d}" if pt["W_0"] is not None else "Closed"
+        s_wh = f"{pt['W_half']:+d}" if pt["W_half"] is not None else "Closed"
+        print(
+            f"{idx+1:3d} | {A_0:7.4f} | {pt['z']:7.4f} | {pt['M']:2d} | "
+            f"{pt['gap_0']:10.2e} | {s_w0:>7} | {pt['gap_plus']:10.2e} | {s_wh:>7}"
+        )
+
+    def _col(key):
+        return [p[key] for p in points]
+
+    return {
+        "A_0": A_array,
+        "z": np.array(_col("z")),
+        "omega": np.full(num_points, float(omega)),
+        "M": _col("M"),
+        "gap_0": _col("gap_0"),
+        "gap_plus": _col("gap_plus"),
+        "gap_minus": _col("gap_minus"),
+        "W_0": _col("W_0"),
+        "W_half": _col("W_half"),
     }

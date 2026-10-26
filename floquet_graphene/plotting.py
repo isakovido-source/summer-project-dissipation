@@ -13,9 +13,15 @@ from .constants import AMPLITUDE, HOPPING, POLARIZATION, LATTICE_CONSTANT, MIN_R
 from .lattice import get_lattice_vectors, build_bz_grid, dirac_cut_grid
 from .hamiltonians import build_floquet_hamiltonian
 from .gaps import compute_band_gaps_spectrum
-from .topology import compute_floquet_chern_adaptive, compute_winding_number_for_band
+from .topology import (
+    compute_floquet_chern_adaptive,
+    compute_winding_and_gaps_at_drive,
+    compute_windings_fast
+)
 
 
+
+# HTML plot of energy bands - not very important
 def compute_and_save_interactive_plotly(
     N,
     omega,
@@ -83,6 +89,8 @@ def compute_and_save_interactive_plotly(
         print(f"    Saved interactive HTML: {file_path}")
 
 
+# a 2D cut along the dirac points of the 2 central Floquet bands with their Chern number
+#already given the relevant chern nubers and just plots a graph of the bands 
 def compute_and_save_2d_dirac_cut(
     N,
     omega,
@@ -153,6 +161,50 @@ def compute_and_save_2d_dirac_cut(
     print(f"    Saved 2D cut image: {cut_img_path}")
 
 
+def _draw_winding_and_gaps_panels(
+    x,
+    gap_0,
+    gap_plus,
+    gap_minus,
+    W_0,
+    W_half,
+    xlabel,
+    title,
+    save_plot,
+    output_filename,
+):
+    """Shared two-panel figure: direct gaps (top) and winding numbers (bottom)."""
+    w0_arr = np.array([np.nan if v is None else float(v) for v in W_0])
+    wh_arr = np.array([np.nan if v is None else float(v) for v in W_half])
+
+    fig, (ax1, ax2) = plt.subplots(
+        2, 1, figsize=(11.5, 8.5), sharex=True,
+        gridspec_kw={'height_ratios': [1.1, 1.0]}
+    )
+
+    ax1.plot(x, gap_0, color='navy', linestyle='-', linewidth=1.6, label=r'Central Gap $\Delta_0$ ($\varepsilon \approx 0$)')
+    ax1.plot(x, gap_plus, color='crimson', linestyle='--', linewidth=1.5, label=r'Upper Gap $\Delta_{+}$ ($\varepsilon \approx +\hbar\Omega/2$)')
+    ax1.plot(x, gap_minus, color='forestgreen', linestyle=':', linewidth=1.3, alpha=0.8, label=r'Lower Gap $\Delta_{-}$ ($\varepsilon \approx -\hbar\Omega/2$)')
+    ax1.axhline(MIN_RESOLVABLE_GAP, color='gray', linestyle=':', label='Threshold')
+    ax1.set_ylabel(r"Direct Bandgap $\Delta$", fontsize=12)
+    ax1.set_title(title, fontsize=13)
+    ax1.grid(True, linestyle=':', alpha=0.55)
+    ax1.legend(loc='upper right', framealpha=0.9)
+
+    ax2.step(x, w0_arr, where='mid', color='navy', linewidth=1.8, label=r'$W(\varepsilon = 0)$')
+    ax2.step(x, wh_arr, where='mid', color='crimson', linewidth=1.8, label=r'$W(\varepsilon = \hbar\Omega/2)$')
+    ax2.set_xlabel(xlabel, fontsize=12)
+    ax2.set_ylabel(r"Winding Number $W$", fontsize=12)
+    ax2.grid(True, linestyle=':', alpha=0.55)
+    ax2.legend(loc='best', framealpha=0.9)
+
+    plt.tight_layout()
+    if save_plot:
+        plt.savefig(output_filename, dpi=300)
+        print(f"[\u2713] Saved adaptive sweep figure to: {output_filename}")
+    plt.show()
+
+
 def plot_winding_and_gaps_sweep(
     omega_min,
     omega_max,
@@ -164,15 +216,13 @@ def plot_winding_and_gaps_sweep(
     N_k=70,
     save_plot=True,
     output_filename="floquet_adaptive_sweep.png",
-    hamiltonian_builder = build_floquet_hamiltonian
+    hamiltonian_builder=build_floquet_hamiltonian,
 ):
     """
     Executes an adaptive-M frequency sweep and plots direct gaps and winding numbers.
     """
     omega_array = np.linspace(omega_min, omega_max, num_points)
-
-    gap_0_list, gap_half_list, gap_minus_list = [], [], []
-    w0_list, whalf_list = [], []
+    points = []
 
     print("=" * 95)
     print(f" ADAPTIVE SWEEP: omega in [{omega_min:.3f}, {omega_max:.3f}] ({num_points} pts)")
@@ -182,77 +232,68 @@ def plot_winding_and_gaps_sweep(
     print("-" * 95)
 
     for idx, w in enumerate(omega_array):
-        current_M = max(2, int(math.ceil(6.0 * t / w)))
-        band_val_0 = 2 * current_M
-        band_cond_0 = 2 * current_M + 1
-
-        gap_lower, gap_0, _, _ = compute_band_gaps_spectrum(
-            omega=w, M=current_M, target_band=band_val_0, A_0=A_0, t=t, pol=pol,
-            a=LATTICE_CONSTANT, max_order=max_order, N_k=N_k, hamiltonian_builder = hamiltonian_builder
+        pt = compute_winding_and_gaps_at_drive(
+            omega=w, A_0=A_0, t=t, pol=pol, a=LATTICE_CONSTANT,
+            max_order=max_order, N_k=N_k, hamiltonian_builder=hamiltonian_builder,
         )
-        _, gap_upper, _, _ = compute_band_gaps_spectrum(
-            omega=w, M=current_M, target_band=band_cond_0, A_0=A_0, t=t, pol=pol,
-            a=LATTICE_CONSTANT, max_order=max_order, N_k=N_k, hamiltonian_builder = hamiltonian_builder
-        )
-
-        gap_0_list.append(gap_0)
-        gap_half_list.append(gap_upper)
-        gap_minus_list.append(gap_lower)
-
-        w0 = compute_winding_number_for_band(
-            target_band=band_val_0, omega=w, A_0=A_0, t=t, pol=pol,
-            a=LATTICE_CONSTANT, M=current_M, max_order=max_order
-        )
-        wh = compute_winding_number_for_band(
-            target_band=band_cond_0, omega=w, A_0=A_0, t=t, pol=pol,
-            a=LATTICE_CONSTANT, M=current_M, max_order=max_order
-        )
-
-        w0_list.append(w0)
-        whalf_list.append(wh)
-
-        s_w0 = f"{w0:+d}" if w0 is not None else "Closed"
-        s_wh = f"{wh:+d}" if wh is not None else "Closed"
-
+        points.append(pt)
+        s_w0 = f"{pt['W_0']:+d}" if pt['W_0'] is not None else "Closed"
+        s_wh = f"{pt['W_half']:+d}" if pt['W_half'] is not None else "Closed"
         if (idx + 1) % 5 == 0 or idx == 0 or idx == num_points - 1:
-            print(f"{idx+1:3d} | {w:7.4f} | {current_M:2d} | {gap_0:10.2e} | {s_w0:>7} | {gap_upper:10.2e} | {s_wh:>7}")
+            print(
+                f"{idx+1:3d} | {w:7.4f} | {pt['M']:2d} | {pt['gap_0']:10.2e} | "
+                f"{s_w0:>7} | {pt['gap_plus']:10.2e} | {s_wh:>7}"
+            )
 
-    gap_0_arr = np.array(gap_0_list)
-    gap_half_arr = np.array(gap_half_list)
-    gap_minus_arr = np.array(gap_minus_list)
-    w0_arr = np.array([np.nan if v is None else float(v) for v in w0_list])
-    wh_arr = np.array([np.nan if v is None else float(v) for v in whalf_list])
-
-    fig, (ax1, ax2) = plt.subplots(
-        2, 1, figsize=(11.5, 8.5), sharex=True,
-        gridspec_kw={'height_ratios': [1.1, 1.0]}
-    )
-
-    ax1.plot(omega_array, gap_0_arr, color='navy', linestyle='-', linewidth=1.6, label=r'Central Gap $\Delta_0$ ($\varepsilon \approx 0$)')
-    ax1.plot(omega_array, gap_half_arr, color='crimson', linestyle='--', linewidth=1.5, label=r'Upper Gap $\Delta_{+}$ ($\varepsilon \approx +\hbar\Omega/2$)')
-    ax1.plot(omega_array, gap_minus_arr, color='forestgreen', linestyle=':', linewidth=1.3, alpha=0.8, label=r'Lower Gap $\Delta_{-}$ ($\varepsilon \approx -\hbar\Omega/2$)')
-    ax1.axhline(MIN_RESOLVABLE_GAP, color='gray', linestyle=':', label='Threshold')
-    ax1.set_ylabel(r"Direct Bandgap $\Delta$", fontsize=12)
-    ax1.set_title(
+    title = (
         f"Adaptive Floquet Topological Transitions vs $\\omega$\n"
-        f"($M(\\omega) = \\lceil 6t/\\omega \\rceil,\\ A_0 = {A_0},\\ t = {t},\\ \\sigma = {pol:+d}$)",
-        fontsize=13
+        f"($M(\\omega) = \\lceil 6t/\\omega \\rceil,\\ A_0 = {A_0},\\ t = {t},\\ \\sigma = {pol:+d}$)"
     )
-    ax1.grid(True, linestyle=':', alpha=0.55)
-    ax1.legend(loc='upper right', framealpha=0.9)
+    _draw_winding_and_gaps_panels(
+        x=omega_array,
+        gap_0=[p["gap_0"] for p in points],
+        gap_plus=[p["gap_plus"] for p in points],
+        gap_minus=[p["gap_minus"] for p in points],
+        W_0=[p["W_0"] for p in points],
+        W_half=[p["W_half"] for p in points],
+        xlabel=r"Driving Frequency $\omega$",
+        title=title,
+        save_plot=save_plot,
+        output_filename=output_filename,
+    )
 
-    ax2.step(omega_array, w0_arr, where='mid', color='navy', linewidth=1.8, label=r'$W(\varepsilon = 0)$')
-    ax2.step(omega_array, wh_arr, where='mid', color='crimson', linewidth=1.8, label=r'$W(\varepsilon = \hbar\Omega/2)$')
-    ax2.set_xlabel(r"Driving Frequency $\omega$", fontsize=12)
-    ax2.set_ylabel(r"Winding Number $W$", fontsize=12)
-    ax2.grid(True, linestyle=':', alpha=0.55)
-    ax2.legend(loc='best', framealpha=0.9)
 
-    plt.tight_layout()
-    if save_plot:
-        plt.savefig(output_filename, dpi=300)
-        print(f"[\u2713] Saved adaptive sweep figure to: {output_filename}")
-    plt.show()
+def plot_winding_and_gaps_vs_amplitude(
+    scan_results,
+    t=HOPPING,
+    pol=POLARIZATION,
+    save_plot=True,
+    output_filename="results/winding_gaps_vs_amplitude.png",
+):
+    """
+    Two-panel figure vs dimensionless intensity z = e A_0 a / hbar
+    (Perez-Piskunow et al. Fig. 4 uses this z-axis; here omega is held fixed).
+    """
+    z = np.asarray(scan_results["z"])
+    omega = scan_results["omega"]
+    omega_val = float(np.asarray(omega).ravel()[0])
+    title = (
+        f"Gaps and winding vs drive intensity $z=e A_0 a/\\hbar$\n"
+        f"($\\omega={omega_val:g},\\ t={t},\\ \\sigma={pol:+d}$; "
+        r"$J_0$ first zero $z\simeq 2.40$)"
+    )
+    _draw_winding_and_gaps_panels(
+        x=z,
+        gap_0=scan_results["gap_0"],
+        gap_plus=scan_results["gap_plus"],
+        gap_minus=scan_results["gap_minus"],
+        W_0=scan_results["W_0"],
+        W_half=scan_results["W_half"],
+        xlabel=r"Drive intensity $z = e A_0 a / \hbar$",
+        title=title,
+        save_plot=save_plot,
+        output_filename=output_filename,
+    )
 
 
 def plot_gap_and_chern_scan(scan_results, pol=POLARIZATION, save_plot=False, output_filename="floquet_gap_chern_scan.png"):
@@ -393,3 +434,310 @@ def plot_floquet_spectrum_with_invariants(
         plt.savefig(output_filename, dpi=300)
         print(f"[\u2713] Saved annotated spectrum to: {output_filename}")
     plt.show()
+
+
+def plot_winding_number_heatmap(
+    z_min=0.1,
+    z_max=2.5,
+    omega_over_t_min=0.6,
+    omega_over_t_max=6.0,
+    num_z=5,
+    num_frequency=5,
+    M=5,
+    t=HOPPING,
+    pol=POLARIZATION,
+    a=LATTICE_CONSTANT,
+    max_order=None,
+    max_grid=180,
+    save_plot=True,
+    output_filename="results/winding_number_heatmap.png",
+    save_data=True,
+    show_plot=True,
+    hamiltonian_builder=build_floquet_hamiltonian,
+):
+    """
+    Plot the Floquet winding-number maps W(0) and W(hbar*omega/2).
+
+    The axes and intensity range follow Fig. 4 of
+    Perez-Piskunow et al., Phys. Rev. A 91, 043625 (2015).
+
+    Parameters
+    ----------
+    z_min, z_max : float
+        Range of dimensionless drive intensity z = e*A_0*a/hbar.
+    omega_over_t_min, omega_over_t_max : float
+        Range of hbar*omega/t on the vertical axis.
+    num_z, num_frequency : int
+        Number of amplitude and frequency samples.
+        Keep these small for an initial test.
+    M : int
+        Floquet truncation: replicas run from -M to +M.
+        Fig. 4 uses M = 5.
+    t, pol, a : float
+        Model parameters.
+    max_order : int or None
+        Maximum Floquet photon-coupling order.
+        If None, use 2*M, including all replica separations
+        available within the truncated Floquet matrix.
+    max_grid : int
+        Maximum momentum-grid size passed to the existing
+        adaptive Chern solver through the winding-number function.
+    save_plot : bool
+        Save the generated figure.
+    output_filename : str
+        Path of the output figure.
+    save_data : bool
+        Save the computed numerical maps in a compressed NPZ file.
+    show_plot : bool
+        Display the figure after computation.
+    hamiltonian_builder : callable
+        Hamiltonian constructor passed to the existing solver.
+
+    Returns
+    -------
+    dict
+        The sampled z and frequency axes, both winding-number maps,
+        and the physical parameters used.
+        Undefined results are represented by NaN.
+    """
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+    from .constants import H_BAR, ELECTRON_CHARGE
+    from .topology import compute_windings_fast
+
+    # ------------------------------------------------------------
+    # 1. Validate inputs
+    # ------------------------------------------------------------
+    if M < 1:
+        raise ValueError("M must be >= 1.")
+
+    if num_z < 2 or num_frequency < 2:
+        raise ValueError("Use at least 2 samples along each axis.")
+
+    if t <= 0 or a <= 0:
+        raise ValueError("t and a must be positive.")
+
+    if z_min < 0 or z_max <= z_min:
+        raise ValueError("Require 0 <= z_min < z_max.")
+
+    if omega_over_t_min <= 0 or omega_over_t_max <= omega_over_t_min:
+        raise ValueError("Invalid frequency-ratio range.")
+
+    if max_order is None:
+        max_order = 2 * M
+
+    if not isinstance(max_order, (int, np.integer)):
+        raise TypeError("max_order must be an integer or None.")
+
+    if not 0 <= max_order <= 2 * M:
+        raise ValueError("Require 0 <= max_order <= 2*M.")
+
+    # ------------------------------------------------------------
+    # 2. Build the parameter grid
+    # ------------------------------------------------------------
+    z_values = np.linspace(z_min, z_max, num_z)
+
+    # Vertical axis: hbar*omega/t, equivalent to hbar*Omega/gamma
+    # when t = gamma, as in the paper.
+    omega_over_t_values = np.linspace(
+        omega_over_t_min, omega_over_t_max, num_frequency
+    )
+
+    # Convert the dimensionless plotting coordinates to the
+    # parameters expected by the existing physics functions.
+    A_values = z_values * H_BAR / (ELECTRON_CHARGE * a)
+    omega_values = omega_over_t_values * t / H_BAR
+
+    # Rows correspond to frequency; columns correspond to z.
+    W_0 = np.full((num_frequency, num_z), np.nan)
+    W_half = np.full((num_frequency, num_z), np.nan)
+
+    total_points = num_frequency * num_z
+    point_count = 0
+
+    # These are the band indices already used by the project:
+    # the central gap and the gap at hbar*omega/2.
+    band_0 = 2 * M
+    band_half = 2 * M + 1
+
+    print("=" * 72)
+    print("FLOQUET WINDING-NUMBER HEATMAP")
+    print(f"M = {M}, max_order = {max_order}")
+    print(f"z range: {z_min} to {z_max} ({num_z} points)")
+    print(
+        f"hbar*omega/t range: {omega_over_t_min} to "
+        f"{omega_over_t_max} ({num_frequency} points)"
+    )
+    print(f"Internal maximum momentum grid: {max_grid}")
+    print("=" * 72)
+
+    # ------------------------------------------------------------
+    # 3. Calculate the two winding numbers at every parameter point
+    # ------------------------------------------------------------
+    # One call per (z, omega) point: H_F is built and diagonalised once per
+    # k-grid and BOTH gaps (eps = 0 and eps = hbar*omega/2) are read from the
+    # same eigenvectors (topology.compute_windings_fast).
+    status_0 = np.full((num_frequency, num_z), "", dtype=object)
+    status_half = np.full((num_frequency, num_z), "", dtype=object)
+
+    def _format_w(result):
+        if result.value is not None:
+            return f"{result.value:+d}"
+        return "gap closed" if result.status == "gap_closed" else "not converged"
+
+    for i_omega, omega in enumerate(omega_values):
+        for i_z, (z, A_0) in enumerate(zip(z_values, A_values)):
+            point_count += 1
+
+            results = compute_windings_fast(
+                omega=omega,
+                target_bands=(band_0, band_half),
+                M=M,
+                A_0=A_0,
+                t=t,
+                pol=pol,
+                a=a,
+                max_order=max_order,
+                max_grid=max_grid,
+                hamiltonian_builder=hamiltonian_builder,
+            )
+            res_0, res_half = results[band_0], results[band_half]
+
+            # Undefined results stay NaN so they show up as blank cells.
+            W_0[i_omega, i_z] = np.nan if res_0.value is None else res_0.value
+            W_half[i_omega, i_z] = np.nan if res_half.value is None else res_half.value
+            status_0[i_omega, i_z] = res_0.status
+            status_half[i_omega, i_z] = res_half.status
+
+            print(
+                f"[{point_count:3d}/{total_points}] "
+                f"z={z:.3f}, hbar*omega/t={omega_over_t_values[i_omega]:.3f} | "
+                f"W(0)={_format_w(res_0)}, "
+                f"W(omega/2)={_format_w(res_half)}"
+            )
+
+
+    # ------------------------------------------------------------
+    # 4. Set up discrete winding-number colors
+    # ------------------------------------------------------------
+    # Approximate the discrete color scale in Fig. 4:
+    # negative values are blue/green, zero is yellow, and
+    # positive values progress through orange to red.
+    winding_values = np.arange(-9, 5)
+    boundaries = np.arange(-9.5, 5.5, 1.0)
+
+    colors = plt.get_cmap("jet")(
+        np.linspace(0.0, 1.0, len(winding_values))
+    )
+    cmap = ListedColormap(colors)
+    cmap.set_bad("white")
+
+    norm = BoundaryNorm(
+        boundaries,
+        ncolors=cmap.N,
+        clip=True,
+    )
+
+    z_mesh, omega_mesh = np.meshgrid(z_values, omega_over_t_values)
+
+    # ------------------------------------------------------------
+    # 5. Draw the two-panel heatmap
+    # ------------------------------------------------------------
+    fig, axes = plt.subplots(
+        1, 2,
+        figsize=(12, 5.2),
+        sharey=True,
+        constrained_layout=True,
+    )
+
+    panels = [
+        (axes[0], W_0, "(a)", r"$W(\varepsilon_0)$"),
+        (axes[1], W_half, "(b)", r"$W(\varepsilon_{1/2})$"),
+    ]
+
+    for ax, winding_map, panel_label, colorbar_label in panels:
+        data = np.ma.masked_invalid(winding_map)
+
+        image = ax.pcolormesh(
+            z_mesh,
+            omega_mesh,
+            data,
+            cmap=cmap,
+            norm=norm,
+            shading="nearest",
+        )
+
+        ax.set_title(panel_label, loc="left", fontsize=13)
+        ax.set_xlabel(r"$z$", fontsize=12)
+        ax.set_xlim(z_min, z_max)
+        ax.set_ylim(omega_over_t_min, omega_over_t_max)
+
+        ax.set_xticks([0.1, 0.5, 1.0, 1.5, 2.0, 2.5])
+        ax.set_yticks([0.6, 1.0, 1.2, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0])
+
+        colorbar = fig.colorbar(
+            image,
+            ax=ax,
+            ticks=winding_values,
+            boundaries=boundaries,
+            pad=0.02,
+        )
+        colorbar.set_label(colorbar_label, fontsize=11)
+        colorbar.ax.tick_params(labelsize=8)
+
+    axes[0].set_ylabel(r"$\hbar\Omega/\gamma\;(=\hbar\omega/t)$", fontsize=12)
+    axes[1].set_ylabel(r"$\hbar\Omega/\gamma$", fontsize=12)
+
+    fig.suptitle(
+        f"Floquet winding numbers (M={M}, max_order={max_order})",
+        fontsize=13,
+    )
+
+    # ------------------------------------------------------------
+    # 6. Save the figure and numerical data
+    # ------------------------------------------------------------
+    output_dir = os.path.dirname(os.path.abspath(output_filename))
+    os.makedirs(output_dir, exist_ok=True)
+
+    if save_plot:
+        fig.savefig(output_filename, dpi=300, bbox_inches="tight")
+        print(f"\nSaved heatmap to: {output_filename}")
+
+    if save_data:
+        data_filename = os.path.splitext(output_filename)[0] + "_data.npz"
+
+        np.savez_compressed(
+            data_filename,
+            z=z_values,
+            omega_over_t=omega_over_t_values,
+            omega=omega_values,
+            A_0=A_values,
+            W_0=W_0,
+            W_half=W_half,
+            status_0=status_0.astype(str),
+            status_half=status_half.astype(str),
+            M=M,
+            max_order=max_order,
+            t=t,
+            pol=pol,
+            a=a,
+        )
+
+        print(f"Saved numerical data to: {data_filename}")
+
+    if show_plot:
+        plt.show()
+    else:
+        plt.close(fig)
+
+    return {
+        "z": z_values,
+        "omega_over_t": omega_over_t_values,
+        "omega": omega_values,
+        "A_0": A_values,
+        "W_0": W_0,
+        "W_half": W_half,
+        "status_0": status_0,
+        "status_half": status_half,
+        "M": M,
+        "max_order": max_order,
+    }

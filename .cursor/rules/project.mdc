@@ -1,0 +1,42 @@
+---
+description: Project context and how to use Ido's theory notes when changing numerics
+alwaysApply: true
+---
+
+# Dissipation-controlled topology (Floquet graphene)
+
+This repo is Ido's physics project: numerics for topological states of driven
+graphene, including control via dissipation. Treat the code as an
+implementation of the theoretical model, not a rewrite of the physics.
+
+## Theory sources (read before implementing a new calculation)
+
+1. `theory/my_writing/` — Ido's own notes. `MODEL.md` is symbols and
+   targets; `PLOTS.md` is the figure catalog; `DISCUSSION.md` is how we
+   split work into physics / plots / efficiency; PDFs here are Ido's
+   write-ups (e.g. winding/gaps).
+2. `theory/papers/` — published articles only. If a paper and Ido's writing
+   disagree, prefer Ido's writing and ask before changing the model.
+3. `README.md` — package layout and how scripts vs `floquet_graphene/` split.
+
+Work one plane at a time when Ido tags `[PHYSICS]`, `[PLOTS]`, or
+`[EFFICIENCY]`. Do **not** optimize runtime or memory unless Ido opens
+the efficiency plane (or says to optimize). Prefer a correct, clear
+implementation first.
+
+If MODEL.md and the current code disagree, **stop and ask** which is intended.
+Do not "fix" a formula to match an old script without saying so.
+
+## How to work with Ido
+
+- Implement the calculation Ido asked for; keep physics formulas explicit.
+- Small, verifiable steps. Add a pytest check when a formula or invariant
+  can be tested (Hermiticity, known limits, sum of Chern numbers, etc.).
+- Default parameters live only in `floquet_graphene/constants.py`.
+- New physics (e.g. Lindblad / master equation) goes in a new module; do not
+  fold dissipation into Hamiltonian builders unless Ido asks.
+---
+
+## Writing Conventions
+
+- Evene if Ido writes to the chat in hebrew or for the matter any other language, the code itself will be **always writen in English including the comments** 

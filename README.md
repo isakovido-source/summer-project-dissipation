@@ -42,6 +42,7 @@ python scripts/make_figures.py
 python scripts/full_spectrum_table.py
 python scripts/annotated_spectrum.py
 python scripts/gap_and_chern_scan.py
+python scripts/amplitude_sweep.py
 ```
 
 Each script is short and only sets the specific parameters for that question

@@ -17,7 +17,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from floquet_graphene.hamiltonians import build_floquet_hamiltonian
-from floquet_graphene.constants import HOPPING
+from floquet_graphene.constants import HOPPING, z_from_amplitude
 
 
 def test_hamiltonian_is_hermitian():
@@ -37,6 +37,12 @@ def test_zero_drive_recovers_static_graphene_at_gamma():
     # With N=0 there is a single 2x2 block: H[0, 0, 0, 1] = gamma_0
     gamma_0 = H[0, 0, 0, 1]
     assert np.isclose(gamma_0, -3.0 * HOPPING, atol=1e-10)
+
+
+def test_z_from_amplitude_matches_e_A_a_over_hbar():
+    """With hbar = e = 1 and a = 1, z equals A_0. Sweeping A_0 is sweeping z."""
+    assert np.isclose(z_from_amplitude(1.2, a=1.0), 1.2)
+    assert np.isclose(z_from_amplitude(2.0, a=0.5), 1.0)
 
 
 def test_eigenvalues_are_real():

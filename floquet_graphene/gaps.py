@@ -136,7 +136,11 @@ def compute_band_gaps_spectrum(
 
     return gap_below, gap_above, k_min_below, k_min_above
 
-
+# this function gets an array of the eighen-values (all the enrgy bands) and an index of one of the bands.
+# more explicitly, we already hvae (Kx,Ky) BZ grid, and give E(Kx,Ky):(Kx,ky) -> R 
+# It returns the minimal gap between a given band (band_ind = n) and the band above and below it.
+# it gives min_(Kx,Ky) {|E_n-E_(n-1)|,|En-E_(n+1)|} = minimal gap.  
+"This function is used in topology section and also in other parts, mainly plotting"
 def compute_band_isolation_gap_from_evals(evals, band_idx):
     """
     Extracts the minimum direct gap that isolates 'band_idx' from its neighbors

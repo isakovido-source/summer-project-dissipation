@@ -1,5 +1,8 @@
 """
+
 Human-readable text reports summarizing computed invariants.
+gives us the function used in the "full_spectral_table" file. consistent with the paper
+
 """
 
 from .topology import compute_floquet_chern_adaptive

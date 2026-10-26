@@ -17,18 +17,33 @@ ELECTRON_CHARGE = 1.0
 
 # ----------------------------------------------------------------------
 # Default physical parameters of the driven graphene model.
-# These are just DEFAULTS: every function below accepts them as keyword
-# arguments so a script can override them without touching this file.
+# These are just DEFAULTS: every physics function takes A_0, t, pol, a as
+# keyword arguments. To sweep amplitude, pass A_0 from a script
+# (see scripts/amplitude_sweep.py). Do not treat AMPLITUDE as the only
+# allowed value — it is the fallback when a caller omits A_0.
 # ----------------------------------------------------------------------
-POLARIZATION = -1          # +1 = left circular, -1 = right circular
-AMPLITUDE = 1.2            # drive amplitude A_0
-HOPPING = 0.2              # nearest-neighbor hopping t
+POLARIZATION = 1          # +1 = left circular, -1 = right circular
+AMPLITUDE = 1.2            # default drive amplitude A_0 (override per run)
+HOPPING = 0.2              # nearest-neighbor hopping t  (paper's gamma)
 LATTICE_CONSTANT = 1.0     # nearest-neighbor distance a
 
 # Derived quantities (kept here so they always stay consistent with the
 # defaults above; a script using different A_0/t/a should recompute these
 # itself rather than reuse the module-level values).
 FERMI_VELOCITY = 3 * HOPPING * LATTICE_CONSTANT / (2 * H_BAR)   # v_F = 3ta/(2*hbar)
+
+
+def z_from_amplitude(A_0, a=LATTICE_CONSTANT):
+    """
+    Dimensionless drive intensity used in the Floquet Bessel couplings.
+
+    With hbar = e = 1 this is z = A_0 * a. Perez-Piskunow et al., Phys. Rev. A
+    91, 043625 (2015) write z = A_0 a_c 2 pi / Phi_0; that is the same
+    quantity (Phi_0 = 2 pi hbar / e). Their Fig. 4 maps winding vs (Omega, z).
+    The first zero of J_0(z) is at z ~ 2.4048, where intra-replica hopping
+    vanishes.
+    """
+    return (ELECTRON_CHARGE * A_0 * a) / H_BAR
 
 # ----------------------------------------------------------------------
 # Numerical thresholds used by the adaptive Chern-number solver.
