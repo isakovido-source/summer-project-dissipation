@@ -2,7 +2,7 @@
 
 Numerics for computing Chern numbers, quasienergy spectra, and winding
 numbers of graphene driven by a circularly polarized laser (Floquet theory,
-Sambe space).
+Sambe space). Adding and developing further to include dissipation which describe occupations and behavior of the system. 
 
 ## Project layout
 
