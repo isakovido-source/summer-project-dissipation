@@ -741,3 +741,130 @@ def plot_winding_number_heatmap(
         "M": M,
         "max_order": max_order,
     }
+
+
+#=======================================
+#               DISSIPATION
+#=======================================
+
+def plot_bz_occupation_and_coherence(
+    omega,
+    beta=10.0,
+    tau=5.0,
+    A_0=AMPLITUDE,
+    t=HOPPING,
+    pol=POLARIZATION,
+    a=LATTICE_CONSTANT,
+    N=None,
+    max_order=None,
+    n_grid=60,
+    n_t=65,
+    save_plot=True,
+    output_filename=None,
+    show_plot=True,
+):
+    """
+    Computes and plots 2D Brillouin-zone heatmaps of the time-averaged
+    steady-state Floquet band occupation f_0(k) = Re[rho_{00}^(0)(k)] and
+    interband coherence |rho_{01}^(0)(k)| under the RTA master equation.
+    """
+    from .hamiltonians import time_dependent_hamiltonian
+    from .floquet_space import (
+        get_first_zone_floquet_states,
+        reconstruct_floquet_states_in_time,
+    )
+    from .relaxation import compute_steady_state_density_matrix
+
+    # Adaptive Floquet cutoff if not specified
+    if N is None:
+        N = max(4, int(math.ceil(6.0 * t / omega)) + 2)
+    if max_order is None:
+        max_order = N
+
+    KX, KY = build_bz_grid(n_grid=n_grid, a=a)
+    T = 2.0 * np.pi / omega
+    t_grid = np.linspace(0.0, T, n_t, endpoint=False)
+
+    f_lower = np.empty((n_grid, n_grid), dtype=float)
+    coherence_dc = np.empty((n_grid, n_grid), dtype=float)
+
+    # Row-by-row evaluation keeps RAM usage minimal even for dense BZ grids
+    for i in range(n_grid):
+        kx_row = KX[i]
+        ky_row = KY[i]
+
+        H_F = build_floquet_hamiltonian(
+            kx_row, ky_row, N=N, omega=omega, A_0=A_0, t=t, pol=pol, a=a, max_order=max_order
+        )
+        quasienergies, floquet_modes = get_first_zone_floquet_states(H_F, N=N)
+        phi_t = reconstruct_floquet_states_in_time(floquet_modes, t_grid, omega=omega)
+        H_t = time_dependent_hamiltonian(
+            kx_row, ky_row, t_grid, omega=omega, A_0=A_0, t=t, pol=pol, a=a
+        )
+
+        res = compute_steady_state_density_matrix(
+            H_t=H_t,
+            phi_t=phi_t,
+            quasienergies=quasienergies,
+            omega=omega,
+            beta=beta,
+            tau=tau,
+        )
+
+        rho_n0 = res["rho_floquet_fourier"][..., 0, :, :]
+        f_lower[i] = np.real(rho_n0[:, 0, 0])
+        coherence_dc[i] = np.abs(rho_n0[:, 0, 1])
+
+    # Build two-panel BZ heatmap
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5.2), constrained_layout=True)
+
+    # Panel 1: Lower Floquet band occupation f_0(k) in [0, 1]
+    im0 = axes[0].pcolormesh(
+        KX, KY, f_lower, cmap="RdBu_r", vmin=0.0, vmax=1.0, shading="auto"
+    )
+    axes[0].set_title(r"Lower Band Occupation $f_0(\mathbf{k}) = \mathrm{Re}[\rho_{00}^{(0)}]$", fontsize=11)
+    axes[0].set_xlabel(r"$k_x$", fontsize=11)
+    axes[0].set_ylabel(r"$k_y$", fontsize=11)
+    axes[0].set_aspect("equal")
+    cb0 = fig.colorbar(im0, ax=axes[0], pad=0.02)
+    cb0.set_label(r"$f_0(\mathbf{k})$", fontsize=11)
+
+    # Panel 2: Time-averaged interband coherence |rho_{01}^(0)(k)|
+    im1 = axes[1].pcolormesh(
+        KX, KY, coherence_dc, cmap="inferno", vmin=0.0, shading="auto"
+    )
+    axes[1].set_title(r"DC Interband Coherence $|\rho_{01}^{(0)}(\mathbf{k})|$", fontsize=11)
+    axes[1].set_xlabel(r"$k_x$", fontsize=11)
+    axes[1].set_ylabel(r"$k_y$", fontsize=11)
+    axes[1].set_aspect("equal")
+    cb1 = fig.colorbar(im1, ax=axes[1], pad=0.02)
+    cb1.set_label(r"$|\rho_{01}^{(0)}(\mathbf{k})|$", fontsize=11)
+
+    fig.suptitle(
+        f"RTA Steady-State Density Matrix over BZ "
+        f"($\\omega={omega},\\ A_0={A_0},\\ \\beta={beta},\\ \\tau={tau},\\ N={N}$)",
+        fontsize=12,
+    )
+
+    if save_plot:
+        if output_filename is None:
+            output_filename = (
+                f"results/bz_occupation_w={omega}_A0={A_0}_beta={beta}_tau={tau}.png"
+            )
+        output_dir = os.path.dirname(os.path.abspath(output_filename))
+        os.makedirs(output_dir, exist_ok=True)
+        fig.savefig(output_filename, dpi=300, bbox_inches="tight")
+        print(f"Saved BZ occupation heatmap to: {output_filename}")
+
+    if show_plot:
+        plt.show()
+    else:
+        plt.close(fig)
+
+    return {
+        "KX": KX,
+        "KY": KY,
+        "f_lower": f_lower,
+        "f_upper": 1.0 - f_lower,
+        "coherence_dc": coherence_dc,
+    }

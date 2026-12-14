@@ -12,7 +12,7 @@ them require knowing the "right" numerical answer in advance.
 import sys
 from pathlib import Path
 
-import numpy as np
+import numpy as np  # pyright: ignore[reportMissingImports]
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

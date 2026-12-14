@@ -50,3 +50,20 @@ def z_from_amplitude(A_0, a=LATTICE_CONSTANT):
 # ----------------------------------------------------------------------
 FLUX_THRESHOLD = 0.90 * np.pi   # FHS admissibility: max plaquette flux must stay below this
 MIN_RESOLVABLE_GAP = 1e-4       # gaps smaller than this are treated as "closed"
+
+
+# -------------------------------
+#           Pauly matricies
+# -------------------------------
+
+# Pauli-X (σ_x or X)
+sigma_x = np.array([[0, 1], [1, 0]], dtype=complex)
+
+# Pauli-Y (σ_y or Y)
+sigma_y = np.array([[0, -1j], [1j, 0]], dtype=complex)
+
+# Pauli-Z (σ_z or Z)
+sigma_z = np.array([[1, 0], [0, -1]], dtype=complex)
+
+# Identity matrix (I or σ_0)
+sigma_0 = np.array([[1, 0], [0, 1]], dtype=complex)

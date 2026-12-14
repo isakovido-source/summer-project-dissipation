@@ -8,8 +8,8 @@ Includes optimized, strictly Hermitian implementations:
   - build_dirac_floquet_hamiltonian   : low-energy Dirac-cone approximation
 """
 
-import numpy as np
-from scipy.special import jv
+import numpy as np  # pyright: ignore[reportMissingImports]
+from scipy.special import jv  # pyright: ignore[reportMissingImports]
 
 from .constants import (
     H_BAR,
@@ -19,10 +19,14 @@ from .constants import (
     HOPPING,
     LATTICE_CONSTANT,
     FERMI_VELOCITY,
+    z_from_amplitude,
 )
 from .lattice import get_lattice_vectors
 
 
+
+
+# comutes terms in the Hamiltonian
 def compute_lattice_phases(KX, KY, a=LATTICE_CONSTANT):
     """
     Precomputes the nearest-neighbor exponential phase factors for all k-points.
@@ -42,7 +46,113 @@ def compute_lattice_phases(KX, KY, a=LATTICE_CONSTANT):
 
     return exp_pos, exp_neg
 
+# coputes the of digaonal term in the standart Graphene hamiltonian 
+def gamma_of_k_t(
+    KX,
+    KY,
+    t_time,
+    omega,
+    A_0=AMPLITUDE,
+    t=HOPPING,
+    pol=POLARIZATION,
+    a=LATTICE_CONSTANT,
+    h_bar=H_BAR,
+):
+    """
+    Computes the instantaneous hopping term gamma(k, t) for driven graphene
+    under a circularly polarized laser using Peierls substitution:
+      gamma(k, t) = -t * sum_{j=1}^3 exp(i * k . delta_j) * exp(i * z * sin(omega * t - pol * phi_j))
 
+    Parameters
+    ----------
+    KX, KY : ndarray
+        Momentum grid arrays of shape (*k_shape,).
+    t_time : float or ndarray
+        Scalar time or 1D time grid of shape (N_t,).
+    omega : float
+        Drive angular frequency.
+    A_0, t, pol, a, h_bar : float
+        Drive amplitude, hopping, polarization (+1/-1), lattice constant, hbar.
+
+    Returns
+    -------
+    gamma_inst : ndarray
+        Complex hopping term of shape (*k_shape,) if t_time is scalar,
+        or (*k_shape, N_t) if t_time is a 1D array.
+    """
+    KX = np.asarray(KX, dtype=float)
+    KY = np.asarray(KY, dtype=float)
+    t_arr = np.asarray(t_time, dtype=float)
+
+    if t_arr.ndim > 1:
+        raise ValueError("t_time must be a scalar or a 1D array.")
+
+    z_param = (ELECTRON_CHARGE * A_0 * a) / h_bar
+    phi_list = (-np.pi / 2.0, np.pi / 6.0, 5.0 * np.pi / 6.0)
+    exp_pos, _ = compute_lattice_phases(KX, KY, a=a)
+
+    is_time_array = t_arr.ndim == 1
+    out_shape = (*KX.shape, t_arr.shape[0]) if is_time_array else KX.shape
+    gamma_inst = np.zeros(out_shape, dtype=complex)
+
+    for j in range(3):
+        peierls_phase = z_param * np.sin(omega * t_arr - pol * phi_list[j])
+        if is_time_array:
+            # Broadcast (*k_shape, 1) * (N_t,) -> (*k_shape, N_t)
+            gamma_inst += exp_pos[j][..., None] * np.exp(1j * peierls_phase)
+        else:
+            gamma_inst += exp_pos[j] * np.exp(1j * peierls_phase)
+
+    return -t * gamma_inst
+
+# takse the standart time-dependent Graphene hamiltonian
+def time_dependent_hamiltonian(
+    KX,
+    KY,
+    t_time,
+    omega,
+    A_0=AMPLITUDE,
+    t=HOPPING,
+    pol=POLARIZATION,
+    a=LATTICE_CONSTANT,
+    h_bar=H_BAR,
+):
+    """
+    Builds the 2x2 instantaneous time-dependent graphene Hamiltonian H(k, t)
+    in the sublattice basis {A, B}.
+
+    Parameters
+    ----------
+    KX, KY : ndarray
+        Momentum grid arrays of shape (*k_shape,).
+    t_time : float or ndarray
+        Scalar time or 1D time grid of shape (N_t,).
+
+    Returns
+    -------
+    H_k_t : ndarray
+        Hermitian Hamiltonian of shape (*k_shape, 2, 2) for scalar t_time,
+        or (*k_shape, N_t, 2, 2) for 1D t_time.
+    """
+    gamma_k_t = gamma_of_k_t(
+        KX=KX,
+        KY=KY,
+        t_time=t_time,
+        omega=omega,
+        A_0=A_0,
+        t=t,
+        pol=pol,
+        a=a,
+        h_bar=h_bar,
+    )
+
+    H_k_t = np.zeros((*gamma_k_t.shape, 2, 2), dtype=complex)
+    H_k_t[..., 0, 1] = gamma_k_t
+    H_k_t[..., 1, 0] = np.conj(gamma_k_t)
+
+    return H_k_t
+
+# comute the forier coefficients for H_n,H_-n. 
 def compute_gamma_n_fast(exp_pos, exp_neg, n, z, t, pol):
     """
     Evaluates the 2x2 Floquet coupling block elements H_n(k) using precomputed phases:
@@ -70,160 +180,67 @@ def compute_gamma_n_fast(exp_pos, exp_neg, n, z, t, pol):
 
     return gamma_n, gamma_n_lower
 
-# 2(2N+1)*2(2N+1)
+
+#------------------------------------
+#        Floquet Hamiltonians
+#------------------------------------
+
+# Builds the full bulk hamiltonian H_F, time independent of order 2*(2M+1) M number of replicas. 
 def build_floquet_hamiltonian(
-    KX,
-    KY,
-    N,
-    omega,
-    A_0=AMPLITUDE,
+    KX, 
+    KY, 
+    N, 
+    omega, 
+    A_0=AMPLITUDE, 
     t=HOPPING,
-    pol=POLARIZATION,
-    a=LATTICE_CONSTANT,
-    max_order=1,
+    pol=POLARIZATION, 
+    a=LATTICE_CONSTANT, 
+    max_order=1, 
     h_bar=H_BAR,
 ):
-    """
-    Constructs the Sambe Floquet matrix using exact Bessel-function blocks:
-      H_F = sum_m (H_0 + m * hbar * omega * I) |m><m|
-          + sum_m sum_{n=1}^{max_order} ( H_n |m><m+n| + H_n^dagger |m+n><m| )
-
-    Parameters
-    ----------
-    KX, KY : np.ndarray
-        Reciprocal space grid of shape (Nx, Ny).
-    N : int
-        Number of Floquet replicas (-N to +N), total blocks = 2*N + 1.
-    omega : float
-        Drive frequency.
-    A_0 : float
-        Laser vector potential amplitude.
-    t : float
-        Nearest-neighbor hopping energy.
-    pol : int
-        Polarization index (+1 for left-circular, -1 for right-circular).
-    a : float
-        Carbon-carbon bond length.
-    max_order : int
-        Maximum multi-photon coupling order retained.
-    h_bar : float
-        Reduced Planck constant.
-
-    Returns
-    -------
-    H_F : np.ndarray
-        Floquet Hamiltonian tensor of shape (Nx, Ny, 2*(2*N+1), 2*(2*N+1)).
-    """
     dim = 2 * (2 * N + 1)
     grid_shape = KX.shape
     H_F = np.zeros((*grid_shape, dim, dim), dtype=complex)
 
-    z_param = (ELECTRON_CHARGE * A_0 * a) / h_bar
+    z_param = z_from_amplitude(A_0, a)
     exp_pos, exp_neg = compute_lattice_phases(KX, KY, a=a)
 
-    # Precompute coupling blocks H_n for n = 0, 1, ..., max_order
     blocks = {}
     for n in range(max_order + 1):
-        g_up, g_down = compute_gamma_n_fast(exp_pos, exp_neg, n, z_param, t, pol)
+        g_up, g_down = compute_gamma_n_fast(
+            exp_pos, exp_neg, n, z_param, t, pol
+        )
         blocks[n] = (g_up, g_down)
 
     num_blocks = 2 * N + 1
     photon_energy = h_bar * omega
 
-    # Populate diagonal blocks (m = i - N)
     g0_up, g0_down = blocks[0]
     for i in range(num_blocks):
         m_index = i - N
         r = 2 * i
-
         H_F[..., r, r + 1] = g0_up
         H_F[..., r + 1, r] = g0_down
         H_F[..., r, r] += m_index * photon_energy
         H_F[..., r + 1, r + 1] += m_index * photon_energy
 
-    # Populate off-diagonal multi-photon coupling blocks (absorption & emission)
     for n in range(1, max_order + 1):
         gn_up, gn_down = blocks[n]
-
         for i in range(num_blocks - n):
             r = 2 * i
             c = 2 * (i + n)
 
-            # Absorption block: H_n at (i, i + n)
-            H_F[..., r, c + 1] = gn_up
-            H_F[..., r + 1, c] = gn_down
+            # Upper block: H_n^\dagger
+            H_F[..., r, c + 1] = np.conj(gn_down)
+            H_F[..., r + 1, c] = np.conj(gn_up)
 
-            # Emission block: strictly H_n^\dagger at (i + n, i)
-            H_F[..., c + 1, r] = np.conj(gn_up)
-            H_F[..., c, r + 1] = np.conj(gn_down)
-
-    return H_F
-    
-
-def build_floquet_hamiltonian_taylor(
-    KX,
-    KY,
-    N,
-    omega,
-    A_0=AMPLITUDE,
-    t=HOPPING,
-    pol=POLARIZATION,
-    a=LATTICE_CONSTANT,
-    h_bar=H_BAR,
-):
-    """
-    Constructs the tridiagonal-block Sambe Floquet matrix using first-order
-    Taylor expansion in vector potential A_0.
-    """
-    dim = 2 * (2 * N + 1)
-    grid_shape = KX.shape
-    H_F = np.zeros((*grid_shape, dim, dim), dtype=complex)
-
-    exp_pos, _ = compute_lattice_phases(KX, KY, a=a)
-    _, phase1, phase2 = exp_pos
-
-    # Static tight-binding term
-    gamma_0 = -t * (1.0 + phase1 + phase2)
-
-    # First-order Taylor coupling prefactor
-    prefactor = -1j * (np.sqrt(3) * ELECTRON_CHARGE * a * t * A_0) / (4.0 * h_bar)
-
-    if pol == +1:
-        term1_d, term2_d = np.sqrt(3) + 1j, np.sqrt(3) - 1j
-        term1_d_prime, term2_d_prime = np.sqrt(3) - 1j, np.sqrt(3) + 1j
-    else:
-        term1_d, term2_d = np.sqrt(3) - 1j, np.sqrt(3) + 1j
-        term1_d_prime, term2_d_prime = np.sqrt(3) + 1j, np.sqrt(3) - 1j
-
-    gamma_d = prefactor * (term1_d * phase1 + term2_d * phase2)
-    gamma_d_prime = prefactor * (term1_d_prime * phase1 + term2_d_prime * phase2)
-
-    num_blocks = 2 * N + 1
-    photon_energy = h_bar * omega
-
-    for i in range(num_blocks):
-        m_index = i - N
-        r = 2 * i
-
-        # Diagonal 2x2 block
-        H_F[..., r, r + 1] = gamma_0
-        H_F[..., r + 1, r] = np.conj(gamma_0)
-        H_F[..., r, r] += m_index * photon_energy
-        H_F[..., r + 1, r + 1] += m_index * photon_energy
-
-        # Upper block (absorption: m -> m+1)
-        if i + 1 < num_blocks:
-            c = 2 * (i + 1)
-            H_F[..., r, c + 1] = gamma_d
-            H_F[..., r + 1, c] = np.conj(gamma_d_prime)
-
-            # Lower block (emission: m+1 -> m)
-            H_F[..., c + 1, r] = np.conj(gamma_d)
-            H_F[..., c, r + 1] = gamma_d_prime
+            # Lower block: H_n
+            H_F[..., c, r + 1] = gn_up
+            H_F[..., c + 1, r] = gn_down
 
     return H_F
 
-
+# Hamiltonian near the Dirac points
 def build_dirac_floquet_hamiltonian(
     KX,
     KY,

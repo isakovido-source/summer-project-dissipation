@@ -3,10 +3,19 @@ Topological invariants: Berry-flux / Chern number via the Fukui-Hatsugai-Suzuki
 (FHS) lattice method, and the winding number of a quasienergy gap.
 """
 
+# hello future me or another tring to use the code. 
+# this section of it, "topology" is probely by far the worst and most convoluted. 
+# the first part is some initial functions that calculate a chern number for a spesific band.
+# the other part is with the non-abelian methos wich does a lot at once. It may give unacuurate results and for 
+# that there are changing grid resulution and checks and such, but it is quite shaky.
+#
+# currntly, those function seem to provide good results but all should be taken with caution. 
+# 
+
 import math
 from dataclasses import dataclass
 
-import numpy as np
+import numpy as np  # type: ignore[import-not-found]
 
 from .constants import (
     AMPLITUDE,
@@ -22,6 +31,15 @@ from .constants import (
 from .lattice import build_bz_grid
 from .hamiltonians import build_floquet_hamiltonian
 from .gaps import compute_band_gaps_spectrum, compute_band_isolation_gap_from_evals
+
+# ======================================================================
+# The initial calculation functions
+# ----------------------------------------------------------------------
+#  Those are the first function we built to calculate the topological
+#  Invariant for a signle band. Those seem to work but somewhat slow, 
+#  and cant do many at once.
+# ======================================================================
+
 
 # Chern naive calculation, FHS method. 
 # Outputs: chen num, raw chern num, max_flux, bandgap between niegboor bands (we need it to be nonzero)
@@ -324,8 +342,10 @@ def compute_winding_and_gaps_at_drive(
         "W_half": wh,
     }
 
+
+
 # ======================================================================
-# FAST MULTI-BAND / MULTIPLET INVARIANTS
+# FAST MULTI-BAND / MULTIPLET INVARIANTS - An potimaized version
 # ----------------------------------------------------------------------
 # Same Fukui-Hatsugai-Suzuki (FHS) lattice method as above, but organised so
 # that ONE diagonalisation per k-grid is shared by every band / gap we want.
@@ -346,6 +366,7 @@ def compute_winding_and_gaps_at_drive(
 #   every individual band below to be isolated, and returned None (a white
 #   cell in the heat-map) as soon as two bands inside the multiplet touched.
 # ======================================================================
+
 @dataclass
 class InvariantResult:
     """Outcome of one invariant (a winding number or a Chern number)."""
